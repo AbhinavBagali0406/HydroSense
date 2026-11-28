@@ -1,5 +1,6 @@
 """Stage 3: Random Forest & XGBoost Baseline, Tuning, Evaluation & Artifact Export."""
 
+import argparse
 import json
 from pathlib import Path
 import joblib
@@ -21,9 +22,10 @@ from sklearn.metrics import (
 from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold
 from xgboost import XGBClassifier
 
-PROCESSED_DIR = Path(r"D:\RNSIT\5th SEM\MP\hydrosense\data\processed")
-MODELS_DIR = Path(r"D:\RNSIT\5th SEM\MP\hydrosense\models")
-REPORTS_DIR = Path(r"D:\RNSIT\5th SEM\MP\hydrosense\reports")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
+MODELS_DIR = PROJECT_ROOT / "models"
+REPORTS_DIR = PROJECT_ROOT / "reports"
 FIGURES_DIR = REPORTS_DIR / "figures"
 REPORT_PATH = REPORTS_DIR / "stage3_model_eval_report.md"
 METRICS_JSON_PATH = REPORTS_DIR / "stage3_metrics.json"
@@ -80,11 +82,26 @@ def save_feature_importance(importances: np.ndarray, feature_names: list[str], t
     plt.close(fig)
 
 
-def run_training_and_eval() -> dict:
+def run_training_and_eval(
+    processed_dir: Path | str = PROCESSED_DIR,
+    models_dir: Path | str = MODELS_DIR,
+    reports_dir: Path | str = REPORTS_DIR,
+    *,
+    n_iter: int = 15,
+    cv_splits: int = 5,
+    n_jobs: int = 1,
+) -> dict:
     """Train baseline & tuned RF and XGBoost models, evaluate, and export artifacts."""
-    train_df = pd.read_csv(PROCESSED_DIR / "train.csv")
-    val_df = pd.read_csv(PROCESSED_DIR / "val.csv")
-    test_df = pd.read_csv(PROCESSED_DIR / "test.csv")
+    resolved_processed = Path(processed_dir)
+    resolved_models = Path(models_dir)
+    resolved_reports = Path(reports_dir)
+    figures_dir = resolved_reports / "figures"
+    report_path = resolved_reports / "stage3_model_eval_report.md"
+    metrics_json_path = resolved_reports / "stage3_metrics.json"
+
+    train_df = pd.read_csv(resolved_processed / "train.csv")
+    val_df = pd.read_csv(resolved_processed / "val.csv")
+    test_df = pd.read_csv(resolved_processed / "test.csv")
 
     X_train, y_train = train_df[FEATURE_COLS], train_df[TARGET_COL]
     X_val, y_val = val_df[FEATURE_COLS], val_df[TARGET_COL]
@@ -92,18 +109,20 @@ def run_training_and_eval() -> dict:
 
     neg_count = int((y_train == 0).sum())
     pos_count = int((y_train == 1).sum())
+    if pos_count == 0 or neg_count == 0:
+        raise ValueError("Training split must contain both classes (0 and 1).")
     scale_pos = round(neg_count / pos_count, 4)
 
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
+    cv = StratifiedKFold(n_splits=cv_splits, shuffle=True, random_state=RANDOM_STATE)
 
     # 1. Baseline models
-    rf_base = RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=-1)
+    rf_base = RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=n_jobs)
     rf_base.fit(X_train, y_train)
 
-    xgb_base = XGBClassifier(random_state=RANDOM_STATE, eval_metric="logloss", n_jobs=-1)
+    xgb_base = XGBClassifier(random_state=RANDOM_STATE, eval_metric="logloss", n_jobs=n_jobs)
     xgb_base.fit(X_train, y_train)
 
-    # 2. Hyperparameter tuning (strictly on train_df via 5-fold StratifiedKFold)
+    # 2. Hyperparameter tuning (strictly on train_df via StratifiedKFold)
     rf_param_dist = {
         "n_estimators": [150, 250, 400],
         "max_depth": [None, 10, 15, 20],
@@ -112,13 +131,13 @@ def run_training_and_eval() -> dict:
         "class_weight": [None, "balanced"],
     }
     rf_search = RandomizedSearchCV(
-        RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=-1),
+        RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=n_jobs),
         param_distributions=rf_param_dist,
-        n_iter=15,
+        n_iter=n_iter,
         scoring="roc_auc",
         cv=cv,
         random_state=RANDOM_STATE,
-        n_jobs=-1,
+        n_jobs=1,
     )
     rf_search.fit(X_train, y_train)
     rf_tuned = rf_search.best_estimator_
@@ -132,13 +151,13 @@ def run_training_and_eval() -> dict:
         "scale_pos_weight": [1.0, scale_pos],
     }
     xgb_search = RandomizedSearchCV(
-        XGBClassifier(random_state=RANDOM_STATE, eval_metric="logloss", n_jobs=-1),
+        XGBClassifier(random_state=RANDOM_STATE, eval_metric="logloss", n_jobs=n_jobs),
         param_distributions=xgb_param_dist,
-        n_iter=15,
+        n_iter=n_iter,
         scoring="roc_auc",
         cv=cv,
         random_state=RANDOM_STATE,
-        n_jobs=-1,
+        n_jobs=1,
     )
     xgb_search.fit(X_train, y_train)
     xgb_tuned = xgb_search.best_estimator_
@@ -158,58 +177,66 @@ def run_training_and_eval() -> dict:
             "test": evaluate_model(mdl, X_test, y_test),
         }
 
-    # Select best model by validation ROC-AUC
-    best_name = max(models.keys(), key=lambda k: results[k]["val"]["roc_auc"])
+    # Select best model prioritizing validation F1, then accuracy, then ROC-AUC
+    best_name = max(
+        models.keys(),
+        key=lambda k: (
+            results[k]["val"]["f1"],
+            results[k]["val"]["accuracy"],
+            results[k]["val"]["roc_auc"],
+        ),
+    )
     best_model = models[best_name]
 
     # 4. Save models
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    joblib.dump(rf_base, MODELS_DIR / "rf_baseline.joblib")
-    joblib.dump(rf_tuned, MODELS_DIR / "rf_tuned.joblib")
-    joblib.dump(xgb_base, MODELS_DIR / "xgb_baseline.joblib")
-    joblib.dump(xgb_tuned, MODELS_DIR / "xgb_tuned.joblib")
-    joblib.dump(best_model, MODELS_DIR / "best_model.joblib")
+    resolved_models.mkdir(parents=True, exist_ok=True)
+    joblib.dump(rf_base, resolved_models / "rf_baseline.joblib")
+    joblib.dump(rf_tuned, resolved_models / "rf_tuned.joblib")
+    joblib.dump(xgb_base, resolved_models / "xgb_baseline.joblib")
+    joblib.dump(xgb_tuned, resolved_models / "xgb_tuned.joblib")
+    joblib.dump(best_model, resolved_models / "best_model.joblib")
 
     # 5. Save plots
-    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    figures_dir.mkdir(parents=True, exist_ok=True)
     save_confusion_matrix(
         rf_tuned, X_test, y_test,
         "Random Forest (Tuned) — Test Confusion Matrix",
-        FIGURES_DIR / "rf_tuned_confusion_matrix.png",
+        figures_dir / "rf_tuned_confusion_matrix.png",
     )
     save_confusion_matrix(
         xgb_tuned, X_test, y_test,
         "XGBoost (Tuned) — Test Confusion Matrix",
-        FIGURES_DIR / "xgb_tuned_confusion_matrix.png",
+        figures_dir / "xgb_tuned_confusion_matrix.png",
     )
     save_feature_importance(
         rf_tuned.feature_importances_, FEATURE_COLS,
         "Random Forest (Tuned) — Feature Importance",
-        FIGURES_DIR / "rf_tuned_feature_importance.png",
+        figures_dir / "rf_tuned_feature_importance.png",
     )
     save_feature_importance(
         xgb_tuned.feature_importances_, FEATURE_COLS,
         "XGBoost (Tuned) — Feature Importance",
-        FIGURES_DIR / "xgb_tuned_feature_importance.png",
+        figures_dir / "xgb_tuned_feature_importance.png",
     )
 
     # 6. Save metrics JSON
     payload = {
-        "best_model_by_val_roc_auc": best_name,
+        "best_model": best_name,
+        "best_model_selection_metric": "validation (f1, accuracy, roc_auc)",
         "rf_best_params": rf_search.best_params_,
         "xgb_best_params": xgb_search.best_params_,
         "metrics": results,
     }
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    METRICS_JSON_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    resolved_reports.mkdir(parents=True, exist_ok=True)
+    metrics_json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     # 7. Write Markdown report
     lines = [
         "# HydroSense — Stage 3 Model Training & Evaluation Report",
         "",
-        f"**Best Model (by Validation ROC-AUC):** `{best_name}`",
+        f"**Best Model (by Validation F1 / Accuracy / ROC-AUC):** `{best_name}`",
         "",
-        "## 1. Validation Set (`val.csv`, n=1,300) Comparison",
+        f"## 1. Validation Set (`val.csv`, n={len(val_df):,}) Comparison",
         "",
         "| Model | Accuracy | Precision | Recall | F1-score | ROC-AUC |",
         "|---|---:|---:|---:|---:|---:|",
@@ -220,7 +247,7 @@ def run_training_and_eval() -> dict:
 
     lines += [
         "",
-        "## 2. Test Set (`test.csv`, n=1,301) Comparison",
+        f"## 2. Test Set (`test.csv`, n={len(test_df):,}) Comparison",
         "",
         "| Model | Accuracy | Precision | Recall | F1-score | ROC-AUC |",
         "|---|---:|---:|---:|---:|---:|",
@@ -241,17 +268,30 @@ def run_training_and_eval() -> dict:
         "",
         "## 4. Saved Artifacts",
         "",
-        f"- Models: `{MODELS_DIR}` (`rf_baseline.joblib`, `rf_tuned.joblib`, `xgb_baseline.joblib`, `xgb_tuned.joblib`, `best_model.joblib`)",
-        f"- Metrics JSON: `{METRICS_JSON_PATH}`",
-        f"- Figures: `{FIGURES_DIR}` (`rf_tuned_confusion_matrix.png`, `xgb_tuned_confusion_matrix.png`, `rf_tuned_feature_importance.png`, `xgb_tuned_feature_importance.png`)",
+        f"- Models: `{resolved_models}` (`rf_baseline.joblib`, `rf_tuned.joblib`, `xgb_baseline.joblib`, `xgb_tuned.joblib`, `best_model.joblib`)",
+        f"- Metrics JSON: `{metrics_json_path}`",
+        f"- Figures: `{figures_dir}` (`rf_tuned_confusion_matrix.png`, `xgb_tuned_confusion_matrix.png`, `rf_tuned_feature_importance.png`, `xgb_tuned_feature_importance.png`)",
     ]
-    REPORT_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     return payload
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="HydroSense model training & evaluation")
+    parser.add_argument("--processed-dir", type=Path, default=PROCESSED_DIR)
+    parser.add_argument("--models-dir", type=Path, default=MODELS_DIR)
+    parser.add_argument("--reports-dir", type=Path, default=REPORTS_DIR)
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    out = run_training_and_eval()
-    print(f"Best model (val ROC-AUC): {out['best_model_by_val_roc_auc']}")
+    args = _parse_args()
+    out = run_training_and_eval(
+        processed_dir=args.processed_dir,
+        models_dir=args.models_dir,
+        reports_dir=args.reports_dir,
+    )
+    print(f"Best model: {out['best_model']}")
     for k, v in out["metrics"].items():
-        print(f"{k:12s} | val ROC-AUC={v['val']['roc_auc']} | test ROC-AUC={v['test']['roc_auc']} | test F1={v['test']['f1']}")
+        print(f"{k:12s} | val F1={v['val']['f1']} | val ROC-AUC={v['val']['roc_auc']} | test ROC-AUC={v['test']['roc_auc']} | test F1={v['test']['f1']}")

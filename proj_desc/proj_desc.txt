@@ -24,48 +24,69 @@ Treatment Advisor. The AIML component is responsible for:
      threshold flags) to feed the downstream AI Advisory & Standards Validation
      stage.
 
-2. DIRECTORY STRUCTURE & EXACT FILE PATHS
+2. DIRECTORY STRUCTURE & EXACT FILE PATHS (REPO-RELATIVE)
 --------------------------------------------------------------------------------
 Workspace Root:
-  D:\RNSIT\5th SEM\MP\hydrosense\
+  <repo_root>/ (derived automatically via Path(__file__).resolve().parent.parent)
 
-Dataset:
-  D:\RNSIT\5th SEM\MP\hydrosense\water_potability-updated.csv
+Raw Dataset (optional, not checked into git):
+  data/raw/water_potability-updated.csv (or <repo_root>/water_potability-updated.csv,
+  or pass --dataset <path>)
 
 Source Code:
-  D:\RNSIT\5th SEM\MP\hydrosense\src\stage1_load_audit.py
-    - Entry point: run_audit(dataset_path, report_path) -> dict
-    - CLI execution: python "D:\RNSIT\5th SEM\MP\hydrosense\src\stage1_load_audit.py"
-  D:\RNSIT\5th SEM\MP\hydrosense\src\stage2_preprocess.py
-    - Entry point: run_preprocessing(dataset_path, processed_dir, report_path) -> dict
-    - Helpers: fit_scaler(train_df, feature_cols) -> StandardScaler,
+  src/__init__.py
+  src/stage1_load_audit.py
+    - Entry point: run_audit(dataset_path=None, report_path=...) -> dict
+    - CLI execution: python src/stage1_load_audit.py [--dataset <path>]
+  src/stage2_preprocess.py
+    - Entry point: run_preprocessing(dataset_path=None, processed_dir=..., report_path=...) -> dict
+    - Helpers: validate_physicochemical_df(df, ...), fit_imputer(train_df),
+      fit_scaler(train_df, feature_cols) -> StandardScaler,
       compute_wqi_flags(df) -> pd.DataFrame
     - Constants: RANDOM_STATE=42, TRAIN_FRAC=0.70, VAL_FRAC=0.15, TEST_FRAC=0.15
-    - CLI execution: python "D:\RNSIT\5th SEM\MP\hydrosense\src\stage2_preprocess.py"
+    - CLI execution: python src/stage2_preprocess.py [--dataset <path>]
+  src/stage3_train_eval.py
+    - Entry point: run_training_and_eval(processed_dir=..., models_dir=..., reports_dir=...) -> dict
+    - CLI execution: python src/stage3_train_eval.py
+  src/stage4_inference_wqi.py
+    - Entry points: predict_sample(sample, include_xgb=True), predict_batch(df, include_xgb=True),
+      compute_wqi_score(df), run_smoke_test(...), clear_model_cache()
+    - CLI execution: python src/stage4_inference_wqi.py [--no-save]
 
 Processed Data Splits (Stage 2):
-  D:\RNSIT\5th SEM\MP\hydrosense\data\processed\train.csv (6,068 rows)
-  D:\RNSIT\5th SEM\MP\hydrosense\data\processed\val.csv   (1,300 rows)
-  D:\RNSIT\5th SEM\MP\hydrosense\data\processed\test.csv  (1,301 rows)
+  data/processed/train.csv (6,068 rows)
+  data/processed/val.csv   (1,300 rows)
+  data/processed/test.csv  (1,301 rows)
+
+Models & Dependencies:
+  models/ (rf_baseline.joblib, rf_tuned.joblib, xgb_baseline.joblib,
+           xgb_tuned.joblib, best_model.joblib [rf_tuned.joblib])
+  requirements.txt
+
+Tests:
+  tests/test_stage1_audit.py
+  tests/test_stage2_preprocess.py
+  tests/test_stage3_models_and_eval.py
+  tests/test_stage4_inference_wqi.py
 
 Reports:
-  D:\RNSIT\5th SEM\MP\hydrosense\reports\stage1_audit_report.md
-  D:\RNSIT\5th SEM\MP\hydrosense\reports\stage2_preprocess_report.md
+  reports/stage1_audit_report.md
+  reports/stage2_preprocess_report.md
+  reports/stage3_metrics.json
+  reports/stage3_model_eval_report.md
+  reports/stage4_sample_inference.json
+  reports/figures/
 
 Documentation:
-  D:\RNSIT\5th SEM\MP\hydrosense\proj_desc\proj_desc.txt
-
-Planned Artifacts & Modules (Stage 3+):
-  - D:\RNSIT\5th SEM\MP\hydrosense\src\stage3_train_eval.py
-  - D:\RNSIT\5th SEM\MP\hydrosense\models\ (serialized Random Forest & XGBoost)
-  - D:\RNSIT\5th SEM\MP\hydrosense\src\predict.py (inference & advisory payload)
+  proj_desc/proj_desc.txt
 
 3. TECHNOLOGIES, LIBRARIES & TOOLS
 --------------------------------------------------------------------------------
-- Language: Python 3.11.9
-- Data & Audit (Stage 1): pandas 3.1.1, numpy 2.4.6, tabulate 0.10.0, pathlib
-- Planned ML & Evaluation (Stage 2+): scikit-learn (RandomForestClassifier,
-  StratifiedKFold, metrics), xgboost (XGBClassifier), joblib/pickle, shap
+- Language: Python 3.14.7 (also compatible with Python 3.11+)
+- Data, Reporting & Testing: pandas 3.1.1, numpy 2.5.5, tabulate 0.10.0, pytest 9.2.0
+- ML & Evaluation: scikit-learn 1.9.1 (RandomForestClassifier, StratifiedKFold,
+  SimpleImputer, StandardScaler, metrics), xgboost 3.4.1 (XGBClassifier),
+  joblib 1.6.0, matplotlib 3.11.2 (see requirements.txt)
 
 4. METHODS, AUDIT RULES & DESIGN DECISIONS
 --------------------------------------------------------------------------------
@@ -119,8 +140,8 @@ Stage 1 (Implemented):
 
 7. STAGE 3 MODELING, TUNING & EVALUATION RESULTS
 --------------------------------------------------------------------------------
-- Script: D:\RNSIT\5th SEM\MP\hydrosense\src\stage3_train_eval.py
-  * Entry point: run_training_and_eval() -> dict
+- Script: src/stage3_train_eval.py
+  * Entry point: run_training_and_eval(processed_dir=..., models_dir=..., reports_dir=...) -> dict
   * Tuning: RandomizedSearchCV (n_iter=15, 5-fold StratifiedKFold, scoring=roc_auc,
     random_state=42) strictly on train.csv (6,068 rows).
 - Validation Set (val.csv, n=1,300) Metrics:
@@ -139,25 +160,25 @@ Stage 1 (Implemented):
     * XGB_Tuned: n_estimators=150, max_depth=9, learning_rate=0.1,
       subsample=0.8, colsample_bytree=0.8, scale_pos_weight=1.0
 - Saved Artifacts:
-    * Models: D:\RNSIT\5th SEM\MP\hydrosense\models\
+    * Models: models/
       (rf_baseline.joblib, rf_tuned.joblib, xgb_baseline.joblib,
-       xgb_tuned.joblib, best_model.joblib [RF_Baseline])
-    * Metrics: D:\RNSIT\5th SEM\MP\hydrosense\reports\stage3_metrics.json
-    * Report: D:\RNSIT\5th SEM\MP\hydrosense\reports\stage3_model_eval_report.md
-    * Figures: D:\RNSIT\5th SEM\MP\hydrosense\reports\figures\
+       xgb_tuned.joblib, best_model.joblib [rf_tuned.joblib])
+    * Metrics: reports/stage3_metrics.json
+    * Report: reports/stage3_model_eval_report.md
+    * Figures: reports/figures/
       (rf_tuned_confusion_matrix.png, xgb_tuned_confusion_matrix.png,
        rf_tuned_feature_importance.png, xgb_tuned_feature_importance.png)
 
 8. STAGE 4 UNIFIED INFERENCE, WQI & AI ADVISORY PAYLOAD BUILDER
 --------------------------------------------------------------------------------
-- Script: D:\RNSIT\5th SEM\MP\hydrosense\src\stage4_inference_wqi.py
+- Script: src/stage4_inference_wqi.py
   * Entry points:
-      - predict_sample(sample: dict, include_xgb: bool = True) -> dict
-      - predict_batch(df: pd.DataFrame, include_xgb: bool = True) -> list[dict]
+      - predict_sample(sample: Mapping, include_xgb: bool = True, models_dir=...) -> dict
+      - predict_batch(df: pd.DataFrame, include_xgb: bool = True, models_dir=...) -> list[dict]
       - compute_wqi_score(df: pd.DataFrame) -> tuple[list[float], list[str]]
-      - run_smoke_test() -> list[dict]
-  * Primary model: models\rf_tuned.joblib (with optional xgb_tuned.joblib
-    probability comparison).
+      - run_smoke_test(...) -> list[dict]
+  * Primary model: models/rf_tuned.joblib (with optional models/xgb_tuned.joblib
+    probability comparison, cached via lru_cache).
   * Output Schema per sample:
       - potability_pred (int: 0/1), potability_label ("Potable"/"Non-Potable")
       - potability_proba (float), xgb_potability_proba (float, optional)
@@ -174,7 +195,7 @@ Stage 1 (Implemented):
       - Trihalomethanes > 80 ug/L    -> Activated Carbon / Disinfection Byproduct Control
       - Turbidity > 5.0 NTU          -> Coagulation, Flocculation & Filtration
 - Sample Inference Output:
-    * D:\RNSIT\5th SEM\MP\hydrosense\reports\stage4_sample_inference.json
+    * reports/stage4_sample_inference.json
       (tested on test.csv potable/non-potable rows + 3 synthetic edge cases).
 
 9. FINAL ML & WQI HANDOFF AUDIT (VERIFIED)
@@ -198,10 +219,17 @@ Stage 1 (Implemented):
   `synthetic_borderline_clean` (WQI=92.92, 0 flags) had `p=0.4000` (RF) and
   `xgb_p=0.4972` (XGB) because `Solids=480` is far below the dataset's
   typical range (mean ~21,991), placing it in a sparse region of feature space.
-- Teammate Handoff (ML + WQI):
-    * Call `predict_sample(sample_dict)` or `predict_batch(df)` from
-      `src\stage4_inference_wqi.py` to receive `potability_pred`,
-      `potability_label`, `potability_proba`, `xgb_potability_proba`,
-      `wqi_score`, `wqi_status`, `wqi_flags`, `flagged_parameters`, and
-      `treatment_recommendations`.
+- Teammate Handoff (ML + WQI -> Stage 3 AI Advisory & Standards Integration):
+    * Import `from src.stage4_inference_wqi import predict_sample, predict_batch`
+      and pass raw unscaled physical units for the 9 dataset features:
+      ph, Hardness, Solids (TDS mg/L — note: dataset uses Solids, not
+      Dissolved Oxygen), Chloramines, Sulfate, Conductivity, Organic_carbon,
+      Trihalomethanes, Turbidity.
+    * Input validation (`validate_physicochemical_df`) raises ValueError on
+      missing columns, NaN/inf, booleans, negative values, or ph outside [0, 14].
+    * Payload returns: `potability_pred`, `potability_label`, `potability_proba`,
+      `xgb_potability_proba`, `wqi_score`, `wqi_status`, `wqi_flags`,
+      `flagged_parameters`, and `treatment_recommendations` (native JSON types).
+    * Stage 3 Advisory must handle ML-vs-WHO/BIS divergence cleanly (e.g., when
+      ML predicts Potable despite WHO/BIS flags, or Non-Potable when Solids <= 500).
 ================================================================================

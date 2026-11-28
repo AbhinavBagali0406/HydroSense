@@ -1,20 +1,36 @@
 """Stage 4: Unified Inference, WQI Integration & AI Advisory Payload Builder."""
 
+import argparse
+from collections.abc import Mapping
+from functools import lru_cache
 import json
 from pathlib import Path
 import sys
 import joblib
 import pandas as pd
 
-SRC_DIR = Path(__file__).resolve().parent
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
+if __package__:
+    from .stage2_preprocess import (
+        FEATURE_COLS,
+        WQI_FLAG_COLS,
+        compute_wqi_flags,
+        validate_physicochemical_df,
+    )
+else:
+    _SRC_DIR = Path(__file__).resolve().parent
+    if str(_SRC_DIR) not in sys.path:
+        sys.path.insert(0, str(_SRC_DIR))
+    from stage2_preprocess import (
+        FEATURE_COLS,
+        WQI_FLAG_COLS,
+        compute_wqi_flags,
+        validate_physicochemical_df,
+    )
 
-from stage2_preprocess import FEATURE_COLS, compute_wqi_flags
-
-MODELS_DIR = Path(r"D:\RNSIT\5th SEM\MP\hydrosense\models")
-TEST_CSV_PATH = Path(r"D:\RNSIT\5th SEM\MP\hydrosense\data\processed\test.csv")
-SAMPLE_OUTPUT_PATH = Path(r"D:\RNSIT\5th SEM\MP\hydrosense\reports\stage4_sample_inference.json")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+MODELS_DIR = PROJECT_ROOT / "models"
+TEST_CSV_PATH = PROJECT_ROOT / "data" / "processed" / "test.csv"
+SAMPLE_OUTPUT_PATH = PROJECT_ROOT / "reports" / "stage4_sample_inference.json"
 
 WHO_BIS_RULES = [
     ("ph", "ph_out_of_who_range", "6.5 - 8.5", "pH Neutralization"),
@@ -26,21 +42,45 @@ WHO_BIS_RULES = [
 ]
 
 
-def _load_model(model_name: str):
-    return joblib.load(MODELS_DIR / model_name)
+@lru_cache(maxsize=8)
+def _load_model_cached(models_dir_str: str, model_name: str):
+    model_path = Path(models_dir_str) / model_name
+    if not model_path.exists():
+        raise FileNotFoundError(f"Serialized model artifact not found: '{model_path}'")
+    return joblib.load(model_path)
+
+
+def _load_model(model_name: str, models_dir: Path | str = MODELS_DIR):
+    """Load a serialized model artifact with per-directory caching."""
+    return _load_model_cached(str(Path(models_dir).resolve()), model_name)
+
+
+def clear_model_cache() -> None:
+    """Clear the cached joblib model objects."""
+    _load_model_cached.cache_clear()
 
 
 def compute_wqi_score(df: pd.DataFrame) -> tuple[list[float], list[str]]:
     """Compute 0-100 WQI score and status from WHO/BIS parameter ratios."""
-    scores, statuses = [], []
-    for _, row in df.iterrows():
+    validated = validate_physicochemical_df(
+        df,
+        required_cols=WQI_FLAG_COLS,
+        check_ph_bounds=True,
+        check_non_negative=True,
+    )
+    if validated.empty:
+        return [], []
+
+    scores: list[float] = []
+    statuses: list[str] = []
+    for _, row in validated.iterrows():
         penalties = [
-            min(abs(row["ph"] - 7.0) / 1.5, 2.0),
-            min(row["Solids"] / 500.0, 2.0),
-            min(row["Chloramines"] / 4.0, 2.0),
-            min(row["Sulfate"] / 250.0, 2.0),
-            min(row["Trihalomethanes"] / 80.0, 2.0),
-            min(row["Turbidity"] / 5.0, 2.0),
+            min(abs(float(row["ph"]) - 7.0) / 1.5, 2.0),
+            min(float(row["Solids"]) / 500.0, 2.0),
+            min(float(row["Chloramines"]) / 4.0, 2.0),
+            min(float(row["Sulfate"]) / 250.0, 2.0),
+            min(float(row["Trihalomethanes"]) / 80.0, 2.0),
+            min(float(row["Turbidity"]) / 5.0, 2.0),
         ]
         avg_ratio = sum(penalties) / len(penalties)
         wqi = round(max(0.0, min(100.0, 100.0 - (avg_ratio - 0.5) * 50.0)), 2)
@@ -59,22 +99,35 @@ def compute_wqi_score(df: pd.DataFrame) -> tuple[list[float], list[str]]:
     return scores, statuses
 
 
-def predict_batch(df: pd.DataFrame, include_xgb: bool = True) -> list[dict]:
+def predict_batch(
+    df: pd.DataFrame,
+    include_xgb: bool = True,
+    models_dir: Path | str = MODELS_DIR,
+) -> list[dict]:
     """Run potability inference, WQI scoring, and WHO/BIS advisory checks on a DataFrame."""
-    rf_model = _load_model("rf_tuned.joblib")
-    xgb_model = _load_model("xgb_tuned.joblib") if include_xgb else None
+    validated = validate_physicochemical_df(
+        df,
+        required_cols=FEATURE_COLS,
+        check_ph_bounds=True,
+        check_non_negative=True,
+    )
+    if validated.empty:
+        return []
 
-    X = df[FEATURE_COLS]
+    rf_model = _load_model("rf_tuned.joblib", models_dir=models_dir)
+    xgb_model = _load_model("xgb_tuned.joblib", models_dir=models_dir) if include_xgb else None
+
+    X = validated[FEATURE_COLS]
     rf_preds = rf_model.predict(X)
     rf_probs = rf_model.predict_proba(X)[:, 1]
     xgb_probs = xgb_model.predict_proba(X)[:, 1] if xgb_model is not None else None
 
-    flags_df = compute_wqi_flags(df)
-    wqi_scores, wqi_statuses = compute_wqi_score(df)
+    flags_df = compute_wqi_flags(validated)
+    wqi_scores, wqi_statuses = compute_wqi_score(validated)
 
-    results = []
-    for idx in range(len(df)):
-        row = df.iloc[idx]
+    results: list[dict] = []
+    for idx in range(len(validated)):
+        row = validated.iloc[idx]
         row_flags = flags_df.iloc[idx]
         flagged_params = []
         treatments = []
@@ -88,9 +141,10 @@ def predict_batch(df: pd.DataFrame, include_xgb: bool = True) -> list[dict]:
                 if treatment not in treatments:
                     treatments.append(treatment)
 
+        pred_val = int(rf_preds[idx])
         payload = {
-            "potability_pred": int(rf_preds[idx]),
-            "potability_label": "Potable" if int(rf_preds[idx]) == 1 else "Non-Potable",
+            "potability_pred": pred_val,
+            "potability_label": "Potable" if pred_val == 1 else "Non-Potable",
             "potability_proba": round(float(rf_probs[idx]), 4),
             "wqi_score": wqi_scores[idx],
             "wqi_status": wqi_statuses[idx],
@@ -104,15 +158,34 @@ def predict_batch(df: pd.DataFrame, include_xgb: bool = True) -> list[dict]:
     return results
 
 
-def predict_sample(sample: dict, include_xgb: bool = True) -> dict:
+def predict_sample(
+    sample: Mapping[str, float | int],
+    include_xgb: bool = True,
+    models_dir: Path | str = MODELS_DIR,
+) -> dict:
     """Run potability inference and advisory payload generation for a single sample dict."""
-    df = pd.DataFrame([sample])[FEATURE_COLS]
-    return predict_batch(df, include_xgb=include_xgb)[0]
+    if not isinstance(sample, Mapping):
+        raise TypeError(f"Expected sample mapping/dict, got {type(sample).__name__}.")
+    if not sample:
+        raise ValueError("Sample dictionary cannot be empty.")
+
+    df = pd.DataFrame([dict(sample)])
+    return predict_batch(df, include_xgb=include_xgb, models_dir=models_dir)[0]
 
 
-def run_smoke_test() -> list[dict]:
+def run_smoke_test(
+    test_csv_path: Path | str = TEST_CSV_PATH,
+    sample_output_path: Path | str = SAMPLE_OUTPUT_PATH,
+    models_dir: Path | str = MODELS_DIR,
+    *,
+    save_output: bool = True,
+) -> list[dict]:
     """Run inference on test.csv samples and synthetic edge-case samples."""
-    test_df = pd.read_csv(TEST_CSV_PATH)
+    resolved_test = Path(test_csv_path)
+    if not resolved_test.exists():
+        raise FileNotFoundError(f"Processed test CSV not found: '{resolved_test}'")
+
+    test_df = pd.read_csv(resolved_test)
     potable_row = test_df[test_df["Potability"] == 1].iloc[0][FEATURE_COLS].to_dict()
     non_potable_row = test_df[test_df["Potability"] == 0].iloc[0][FEATURE_COLS].to_dict()
 
@@ -138,16 +211,33 @@ def run_smoke_test() -> list[dict]:
 
     outputs = []
     for label, sample in edge_cases:
-        res = predict_sample(sample, include_xgb=True)
+        res = predict_sample(sample, include_xgb=True, models_dir=models_dir)
         outputs.append({"sample_name": label, "input": sample, "output": res})
 
-    SAMPLE_OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SAMPLE_OUTPUT_PATH.write_text(json.dumps(outputs, indent=2), encoding="utf-8")
+    if save_output:
+        resolved_out = Path(sample_output_path)
+        resolved_out.parent.mkdir(parents=True, exist_ok=True)
+        resolved_out.write_text(json.dumps(outputs, indent=2), encoding="utf-8")
     return outputs
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="HydroSense Stage 4 WQI & ML inference")
+    parser.add_argument("--test-csv", type=Path, default=TEST_CSV_PATH)
+    parser.add_argument("--output", type=Path, default=SAMPLE_OUTPUT_PATH)
+    parser.add_argument("--models-dir", type=Path, default=MODELS_DIR)
+    parser.add_argument("--no-save", action="store_true", help="Do not overwrite sample JSON report")
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    smoke_results = run_smoke_test()
+    args = _parse_args()
+    smoke_results = run_smoke_test(
+        test_csv_path=args.test_csv,
+        sample_output_path=args.output,
+        models_dir=args.models_dir,
+        save_output=not args.no_save,
+    )
     for item in smoke_results:
         out = item["output"]
         print(
@@ -155,4 +245,5 @@ if __name__ == "__main__":
             f"(p={out['potability_proba']:.4f}, xgb_p={out['xgb_potability_proba']:.4f}) "
             f"| WQI={out['wqi_score']} ({out['wqi_status']}) | flags={len(out['flagged_parameters'])}"
         )
-    print(f"Sample inference saved to: {SAMPLE_OUTPUT_PATH}")
+    if not args.no_save:
+        print(f"Sample inference saved to: {args.output}")

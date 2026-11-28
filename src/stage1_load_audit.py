@@ -1,10 +1,16 @@
 """Stage 1: Dataset Loading & Initial Audit for HydroSense."""
 
+import argparse
 from pathlib import Path
 import pandas as pd
 
-DATASET_PATH = Path(r"D:\RNSIT\5th SEM\MP\hydrosense\water_potability-updated.csv")
-REPORT_PATH = Path(r"D:\RNSIT\5th SEM\MP\hydrosense\reports\stage1_audit_report.md")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+RAW_DATASET_CANDIDATES = (
+    PROJECT_ROOT / "data" / "raw" / "water_potability-updated.csv",
+    PROJECT_ROOT / "water_potability-updated.csv",
+)
+DATASET_PATH = RAW_DATASET_CANDIDATES[0]
+REPORT_PATH = PROJECT_ROOT / "reports" / "stage1_audit_report.md"
 
 NON_NEGATIVE_COLS = [
     "ph",
@@ -17,11 +23,46 @@ NON_NEGATIVE_COLS = [
     "Trihalomethanes",
     "Turbidity",
 ]
+REQUIRED_COLS = NON_NEGATIVE_COLS + ["Potability"]
 
 
-def run_audit(dataset_path: Path = DATASET_PATH, report_path: Path = REPORT_PATH) -> dict:
+def resolve_dataset_path(dataset_path: Path | str | None = None) -> Path:
+    """Resolve raw dataset path cleanly across repo layouts or explicit overrides."""
+    if dataset_path is not None:
+        resolved = Path(dataset_path)
+        if not resolved.exists():
+            raise FileNotFoundError(
+                f"Dataset CSV not found at '{resolved}'. Provide a valid path via --dataset or dataset_path."
+            )
+        return resolved
+
+    for candidate in RAW_DATASET_CANDIDATES:
+        if candidate.exists():
+            return candidate
+
+    searched = ", ".join(str(p) for p in RAW_DATASET_CANDIDATES)
+    raise FileNotFoundError(
+        f"Raw dataset 'water_potability-updated.csv' not found (searched: {searched}). "
+        "Place the raw CSV in one of those paths or pass --dataset <path>. "
+        "Note: pre-split train/val/test CSVs are already available under data/processed/."
+    )
+
+
+def run_audit(
+    dataset_path: Path | str | None = None,
+    report_path: Path | str = REPORT_PATH,
+) -> dict:
     """Load dataset, run structural & domain sanity checks, and write markdown report."""
-    df = pd.read_csv(dataset_path)
+    resolved_dataset = resolve_dataset_path(dataset_path)
+    resolved_report = Path(report_path)
+
+    df = pd.read_csv(resolved_dataset)
+    if df.empty:
+        raise ValueError(f"Dataset CSV at '{resolved_dataset}' is empty.")
+    missing_schema = [c for c in REQUIRED_COLS if c not in df.columns]
+    if missing_schema:
+        raise ValueError(f"Dataset is missing required columns: {missing_schema}")
+
     n_rows, n_cols = df.shape
 
     # Missing values
@@ -69,7 +110,7 @@ def run_audit(dataset_path: Path = DATASET_PATH, report_path: Path = REPORT_PATH
     lines = [
         "# HydroSense — Stage 1 Dataset Audit Report",
         "",
-        f"**Dataset:** `{dataset_path}`",
+        f"**Dataset:** `{resolved_dataset}`",
         f"**Shape:** {n_rows} rows × {n_cols} columns",
         f"**Duplicate Rows:** {dup_count}",
         "",
@@ -117,19 +158,27 @@ def run_audit(dataset_path: Path = DATASET_PATH, report_path: Path = REPORT_PATH
     for col, low, high, n_out in outlier_rows:
         lines.append(f"| `{col}` | {low} | {high} | {n_out} |")
 
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    resolved_report.parent.mkdir(parents=True, exist_ok=True)
+    resolved_report.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     return {
         "shape": (n_rows, n_cols),
         "duplicates": dup_count,
         "missing": missing_df.to_dict(),
         "target": target_df.to_dict(),
-        "report_path": str(report_path),
+        "report_path": str(resolved_report),
     }
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="HydroSense Stage 1 dataset audit")
+    parser.add_argument("--dataset", type=Path, default=None, help="Path to raw water_potability CSV")
+    parser.add_argument("--report", type=Path, default=REPORT_PATH, help="Output Markdown report path")
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    summary = run_audit()
+    args = _parse_args()
+    summary = run_audit(dataset_path=args.dataset, report_path=args.report)
     print(f"Audit complete: shape={summary['shape']}, duplicates={summary['duplicates']}")
     print(f"Report written to: {summary['report_path']}")
