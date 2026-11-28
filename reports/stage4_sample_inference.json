@@ -1,0 +1,272 @@
+[
+  {
+    "sample_name": "test_csv_potable",
+    "input": {
+      "ph": 8.238996596889073,
+      "Hardness": 199.5945386636891,
+      "Solids": 25046.798640288314,
+      "Chloramines": 9.288019857195886,
+      "Sulfate": 350.8359860186515,
+      "Conductivity": 328.3633982586783,
+      "Organic_carbon": 18.743230788080663,
+      "Trihalomethanes": 54.41696499379492,
+      "Turbidity": 3.089923748952148
+    },
+    "output": {
+      "potability_pred": 1,
+      "potability_label": "Potable",
+      "potability_proba": 0.7648,
+      "wqi_score": 62.27,
+      "wqi_status": "Poor",
+      "wqi_flags": {
+        "ph_out_of_who_range": false,
+        "solids_above_500": true,
+        "chloramines_above_4": true,
+        "sulfate_above_250": true,
+        "trihalomethanes_above_80": false,
+        "turbidity_above_5": false
+      },
+      "flagged_parameters": [
+        {
+          "parameter": "Solids",
+          "value": 25046.7986,
+          "who_bis_limit": "<= 500 mg/L"
+        },
+        {
+          "parameter": "Chloramines",
+          "value": 9.288,
+          "who_bis_limit": "<= 4.0 mg/L"
+        },
+        {
+          "parameter": "Sulfate",
+          "value": 350.836,
+          "who_bis_limit": "<= 250 mg/L"
+        }
+      ],
+      "treatment_recommendations": [
+        "Reverse Osmosis / TDS Reduction",
+        "Dechlorination / Activated Carbon",
+        "Sulfate Removal (RO / Ion Exchange)"
+      ],
+      "xgb_potability_proba": 0.8201
+    }
+  },
+  {
+    "sample_name": "test_csv_non_potable",
+    "input": {
+      "ph": 2.9454690611226875,
+      "Hardness": 126.74810032577288,
+      "Solids": 16829.393039119645,
+      "Chloramines": 10.59739483099463,
+      "Sulfate": 333.7757766108135,
+      "Conductivity": 456.2331895035061,
+      "Organic_carbon": 10.15713862348548,
+      "Trihalomethanes": 79.31055731576916,
+      "Turbidity": 5.06998277
+    },
+    "output": {
+      "potability_pred": 0,
+      "potability_label": "Non-Potable",
+      "potability_proba": 0.0732,
+      "wqi_score": 47.16,
+      "wqi_status": "Very Poor",
+      "wqi_flags": {
+        "ph_out_of_who_range": true,
+        "solids_above_500": true,
+        "chloramines_above_4": true,
+        "sulfate_above_250": true,
+        "trihalomethanes_above_80": false,
+        "turbidity_above_5": true
+      },
+      "flagged_parameters": [
+        {
+          "parameter": "ph",
+          "value": 2.9455,
+          "who_bis_limit": "6.5 - 8.5"
+        },
+        {
+          "parameter": "Solids",
+          "value": 16829.393,
+          "who_bis_limit": "<= 500 mg/L"
+        },
+        {
+          "parameter": "Chloramines",
+          "value": 10.5974,
+          "who_bis_limit": "<= 4.0 mg/L"
+        },
+        {
+          "parameter": "Sulfate",
+          "value": 333.7758,
+          "who_bis_limit": "<= 250 mg/L"
+        },
+        {
+          "parameter": "Turbidity",
+          "value": 5.07,
+          "who_bis_limit": "<= 5.0 NTU"
+        }
+      ],
+      "treatment_recommendations": [
+        "pH Neutralization",
+        "Reverse Osmosis / TDS Reduction",
+        "Dechlorination / Activated Carbon",
+        "Sulfate Removal (RO / Ion Exchange)",
+        "Coagulation, Flocculation & Filtration"
+      ],
+      "xgb_potability_proba": 0.018
+    }
+  },
+  {
+    "sample_name": "synthetic_extreme_acidic_ph",
+    "input": {
+      "ph": 3.2,
+      "Hardness": 180.0,
+      "Solids": 18500.0,
+      "Chloramines": 6.5,
+      "Sulfate": 310.0,
+      "Conductivity": 410.0,
+      "Organic_carbon": 12.0,
+      "Trihalomethanes": 65.0,
+      "Turbidity": 3.5
+    },
+    "output": {
+      "potability_pred": 0,
+      "potability_label": "Non-Potable",
+      "potability_proba": 0.0905,
+      "wqi_score": 55.19,
+      "wqi_status": "Poor",
+      "wqi_flags": {
+        "ph_out_of_who_range": true,
+        "solids_above_500": true,
+        "chloramines_above_4": true,
+        "sulfate_above_250": true,
+        "trihalomethanes_above_80": false,
+        "turbidity_above_5": false
+      },
+      "flagged_parameters": [
+        {
+          "parameter": "ph",
+          "value": 3.2,
+          "who_bis_limit": "6.5 - 8.5"
+        },
+        {
+          "parameter": "Solids",
+          "value": 18500.0,
+          "who_bis_limit": "<= 500 mg/L"
+        },
+        {
+          "parameter": "Chloramines",
+          "value": 6.5,
+          "who_bis_limit": "<= 4.0 mg/L"
+        },
+        {
+          "parameter": "Sulfate",
+          "value": 310.0,
+          "who_bis_limit": "<= 250 mg/L"
+        }
+      ],
+      "treatment_recommendations": [
+        "pH Neutralization",
+        "Reverse Osmosis / TDS Reduction",
+        "Dechlorination / Activated Carbon",
+        "Sulfate Removal (RO / Ion Exchange)"
+      ],
+      "xgb_potability_proba": 0.0341
+    }
+  },
+  {
+    "sample_name": "synthetic_high_turbidity_tds",
+    "input": {
+      "ph": 7.2,
+      "Hardness": 240.0,
+      "Solids": 45000.0,
+      "Chloramines": 8.5,
+      "Sulfate": 410.0,
+      "Conductivity": 620.0,
+      "Organic_carbon": 18.0,
+      "Trihalomethanes": 95.0,
+      "Turbidity": 6.4
+    },
+    "output": {
+      "potability_pred": 0,
+      "potability_label": "Non-Potable",
+      "potability_proba": 0.34,
+      "wqi_score": 56.33,
+      "wqi_status": "Poor",
+      "wqi_flags": {
+        "ph_out_of_who_range": false,
+        "solids_above_500": true,
+        "chloramines_above_4": true,
+        "sulfate_above_250": true,
+        "trihalomethanes_above_80": true,
+        "turbidity_above_5": true
+      },
+      "flagged_parameters": [
+        {
+          "parameter": "Solids",
+          "value": 45000.0,
+          "who_bis_limit": "<= 500 mg/L"
+        },
+        {
+          "parameter": "Chloramines",
+          "value": 8.5,
+          "who_bis_limit": "<= 4.0 mg/L"
+        },
+        {
+          "parameter": "Sulfate",
+          "value": 410.0,
+          "who_bis_limit": "<= 250 mg/L"
+        },
+        {
+          "parameter": "Trihalomethanes",
+          "value": 95.0,
+          "who_bis_limit": "<= 80 ug/L"
+        },
+        {
+          "parameter": "Turbidity",
+          "value": 6.4,
+          "who_bis_limit": "<= 5.0 NTU"
+        }
+      ],
+      "treatment_recommendations": [
+        "Reverse Osmosis / TDS Reduction",
+        "Dechlorination / Activated Carbon",
+        "Sulfate Removal (RO / Ion Exchange)",
+        "Activated Carbon / Disinfection Byproduct Control",
+        "Coagulation, Flocculation & Filtration"
+      ],
+      "xgb_potability_proba": 0.2504
+    }
+  },
+  {
+    "sample_name": "synthetic_borderline_clean",
+    "input": {
+      "ph": 7.1,
+      "Hardness": 150.0,
+      "Solids": 480.0,
+      "Chloramines": 3.5,
+      "Sulfate": 210.0,
+      "Conductivity": 350.0,
+      "Organic_carbon": 10.0,
+      "Trihalomethanes": 55.0,
+      "Turbidity": 2.1
+    },
+    "output": {
+      "potability_pred": 0,
+      "potability_label": "Non-Potable",
+      "potability_proba": 0.4,
+      "wqi_score": 92.92,
+      "wqi_status": "Excellent",
+      "wqi_flags": {
+        "ph_out_of_who_range": false,
+        "solids_above_500": false,
+        "chloramines_above_4": false,
+        "sulfate_above_250": false,
+        "trihalomethanes_above_80": false,
+        "turbidity_above_5": false
+      },
+      "flagged_parameters": [],
+      "treatment_recommendations": [],
+      "xgb_potability_proba": 0.4972
+    }
+  }
+]

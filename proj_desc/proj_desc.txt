@@ -1,0 +1,207 @@
+================================================================================
+HYDROSENSE — AIML COMPONENT PROJECT DOCUMENTATION
+Mini Project BCS586 | Department of CSE, RNSIT | Aligned with UN SDG 6
+================================================================================
+
+1. PROJECT OVERVIEW & AIML SCOPE
+--------------------------------------------------------------------------------
+HydroSense is an ML Water Quality Classifier with AI-Driven Validation and
+Treatment Advisor. The AIML component is responsible for:
+  1. Data Ingestion & Quality Auditing: Loading physicochemical water quality
+     records, verifying schema/dtypes, detecting duplicates, missing values,
+     class imbalance, and domain-specific physicochemical anomalies.
+  2. Preprocessing & WQI Support: Cleaning/deduplicating data, handling
+     out-of-range values (e.g., pH outside [0, 14]), scaling/splitting with
+     stratification, and computing Water Quality Index (WQI) support metrics
+     against potable water standards (e.g., WHO / BIS guidelines).
+  3. ML Modeling & Evaluation: Training, tuning, and evaluating Random Forest
+     and XGBoost classifiers for binary water potability prediction
+     (Potability: 0 = Non-Potable, 1 = Potable), with class-imbalance handling
+     and calibrated probability outputs.
+  4. Advisory & Validation Interface: Exporting trained model artifacts,
+     feature-importance/SHAP explanations, and structured prediction payloads
+     (predicted class, potability probability, WQI score, and parameter-level
+     threshold flags) to feed the downstream AI Advisory & Standards Validation
+     stage.
+
+2. DIRECTORY STRUCTURE & EXACT FILE PATHS
+--------------------------------------------------------------------------------
+Workspace Root:
+  D:\RNSIT\5th SEM\MP\hydrosense\
+
+Dataset:
+  D:\RNSIT\5th SEM\MP\hydrosense\water_potability-updated.csv
+
+Source Code:
+  D:\RNSIT\5th SEM\MP\hydrosense\src\stage1_load_audit.py
+    - Entry point: run_audit(dataset_path, report_path) -> dict
+    - CLI execution: python "D:\RNSIT\5th SEM\MP\hydrosense\src\stage1_load_audit.py"
+  D:\RNSIT\5th SEM\MP\hydrosense\src\stage2_preprocess.py
+    - Entry point: run_preprocessing(dataset_path, processed_dir, report_path) -> dict
+    - Helpers: fit_scaler(train_df, feature_cols) -> StandardScaler,
+      compute_wqi_flags(df) -> pd.DataFrame
+    - Constants: RANDOM_STATE=42, TRAIN_FRAC=0.70, VAL_FRAC=0.15, TEST_FRAC=0.15
+    - CLI execution: python "D:\RNSIT\5th SEM\MP\hydrosense\src\stage2_preprocess.py"
+
+Processed Data Splits (Stage 2):
+  D:\RNSIT\5th SEM\MP\hydrosense\data\processed\train.csv (6,068 rows)
+  D:\RNSIT\5th SEM\MP\hydrosense\data\processed\val.csv   (1,300 rows)
+  D:\RNSIT\5th SEM\MP\hydrosense\data\processed\test.csv  (1,301 rows)
+
+Reports:
+  D:\RNSIT\5th SEM\MP\hydrosense\reports\stage1_audit_report.md
+  D:\RNSIT\5th SEM\MP\hydrosense\reports\stage2_preprocess_report.md
+
+Documentation:
+  D:\RNSIT\5th SEM\MP\hydrosense\proj_desc\proj_desc.txt
+
+Planned Artifacts & Modules (Stage 3+):
+  - D:\RNSIT\5th SEM\MP\hydrosense\src\stage3_train_eval.py
+  - D:\RNSIT\5th SEM\MP\hydrosense\models\ (serialized Random Forest & XGBoost)
+  - D:\RNSIT\5th SEM\MP\hydrosense\src\predict.py (inference & advisory payload)
+
+3. TECHNOLOGIES, LIBRARIES & TOOLS
+--------------------------------------------------------------------------------
+- Language: Python 3.11.9
+- Data & Audit (Stage 1): pandas 3.1.1, numpy 2.4.6, tabulate 0.10.0, pathlib
+- Planned ML & Evaluation (Stage 2+): scikit-learn (RandomForestClassifier,
+  StratifiedKFold, metrics), xgboost (XGBClassifier), joblib/pickle, shap
+
+4. METHODS, AUDIT RULES & DESIGN DECISIONS
+--------------------------------------------------------------------------------
+Stage 1 (Implemented):
+  - Schema & Type Check: Verified 9 float64 physicochemical features + 1 int64
+    binary target (`Potability`).
+  - Missing Value Audit: Per-column null count and percentage.
+  - Duplicate Audit: Exact full-row duplicate detection.
+  - Summary Statistics: count, mean, std, min, 25%, 50%, 75%, max.
+  - Target Balance: Class counts and percentages for `Potability` (0 vs 1).
+  - Domain & Range Sanity Checks:
+      * `ph` outside [0, 14]
+      * Negative values (< 0) across all 9 physicochemical features
+      * Extreme outliers flagged using the 3 * IQR rule (Q1 - 3*IQR, Q3 + 3*IQR)
+
+5. STAGE 1 AUDIT FINDINGS (water_potability-updated.csv)
+--------------------------------------------------------------------------------
+- Shape: 9,154 rows x 10 columns
+- Columns: ph, Hardness, Solids, Chloramines, Sulfate, Conductivity,
+  Organic_carbon, Trihalomethanes, Turbidity (all float64); Potability (int64)
+- Missing Values: 0 missing values (0.0%) across all 10 columns.
+- Duplicate Rows: 483 exact duplicate rows detected.
+- Target (`Potability`) Class Balance:
+    * Class 0 (Non-Potable): 5,575 rows (60.90%)
+    * Class 1 (Potable):     3,579 rows (39.10%)
+    * Moderate class imbalance (~61:39 ratio).
+- Domain & Range Sanity Checks:
+    * `ph` outside [0, 14]: 2 rows
+    * Negative values (< 0): 0 rows across all 9 physicochemical features
+    * Extreme Outliers (3 * IQR rule):
+        - ph: 21
+        - Hardness: 3
+        - Sulfate: 33
+        - Solids, Chloramines, Conductivity, Organic_carbon, Trihalomethanes,
+          Turbidity: 0 each
+
+6. STAGE 2 PREPROCESSING & SPLITTING RESULTS
+--------------------------------------------------------------------------------
+- Deduplication: 9,154 raw rows -> 8,671 rows (-483 exact duplicates).
+- Invalid pH Cleaning: Dropped 2 rows with `ph > 14` (indices 4431, 7321) ->
+  8,669 clean rows.
+- Extreme Outliers (3 * IQR, retained): ph (19), Hardness (3), Sulfate (27);
+  0 in all other features. Retained for tree-based model robustness.
+- Stratified Split (random_state=42, 70% / 15% / 15%):
+    * train.csv: 6,068 rows | Class 0: 3,695 (60.89%) | Class 1: 2,373 (39.11%)
+    * val.csv:   1,300 rows | Class 0:   792 (60.92%) | Class 1:   508 (39.08%)
+    * test.csv:  1,301 rows | Class 0:   792 (60.88%) | Class 1:   509 (39.12%)
+- Leakage-Safe Design: `fit_scaler()` fits `StandardScaler` strictly on
+  `train.csv` features; `compute_wqi_flags()` computes WHO/BIS threshold flags
+  without target leakage.
+
+7. STAGE 3 MODELING, TUNING & EVALUATION RESULTS
+--------------------------------------------------------------------------------
+- Script: D:\RNSIT\5th SEM\MP\hydrosense\src\stage3_train_eval.py
+  * Entry point: run_training_and_eval() -> dict
+  * Tuning: RandomizedSearchCV (n_iter=15, 5-fold StratifiedKFold, scoring=roc_auc,
+    random_state=42) strictly on train.csv (6,068 rows).
+- Validation Set (val.csv, n=1,300) Metrics:
+    * RF_Baseline:  Acc=0.9731, Prec=0.9610, Rec=0.9705, F1=0.9657, ROC-AUC=0.9974
+    * RF_Tuned:     Acc=0.9785, Prec=0.9743, Rec=0.9705, F1=0.9724, ROC-AUC=0.9966
+    * XGB_Baseline: Acc=0.9554, Prec=0.9395, Rec=0.9469, F1=0.9431, ROC-AUC=0.9867
+    * XGB_Tuned:    Acc=0.9754, Prec=0.9595, Rec=0.9783, F1=0.9688, ROC-AUC=0.9915
+- Test Set (test.csv, n=1,301) Metrics:
+    * RF_Baseline:  Acc=0.9677, Prec=0.9814, Rec=0.9352, F1=0.9577, ROC-AUC=0.9960
+    * RF_Tuned:     Acc=0.9716, Prec=0.9777, Rec=0.9489, F1=0.9631, ROC-AUC=0.9960
+    * XGB_Baseline: Acc=0.9600, Prec=0.9692, Rec=0.9273, F1=0.9478, ROC-AUC=0.9843
+    * XGB_Tuned:    Acc=0.9662, Prec=0.9735, Rec=0.9391, F1=0.9560, ROC-AUC=0.9922
+- Tuned Hyperparameters:
+    * RF_Tuned: n_estimators=250, max_depth=20, min_samples_split=2,
+      min_samples_leaf=1, class_weight="balanced"
+    * XGB_Tuned: n_estimators=150, max_depth=9, learning_rate=0.1,
+      subsample=0.8, colsample_bytree=0.8, scale_pos_weight=1.0
+- Saved Artifacts:
+    * Models: D:\RNSIT\5th SEM\MP\hydrosense\models\
+      (rf_baseline.joblib, rf_tuned.joblib, xgb_baseline.joblib,
+       xgb_tuned.joblib, best_model.joblib [RF_Baseline])
+    * Metrics: D:\RNSIT\5th SEM\MP\hydrosense\reports\stage3_metrics.json
+    * Report: D:\RNSIT\5th SEM\MP\hydrosense\reports\stage3_model_eval_report.md
+    * Figures: D:\RNSIT\5th SEM\MP\hydrosense\reports\figures\
+      (rf_tuned_confusion_matrix.png, xgb_tuned_confusion_matrix.png,
+       rf_tuned_feature_importance.png, xgb_tuned_feature_importance.png)
+
+8. STAGE 4 UNIFIED INFERENCE, WQI & AI ADVISORY PAYLOAD BUILDER
+--------------------------------------------------------------------------------
+- Script: D:\RNSIT\5th SEM\MP\hydrosense\src\stage4_inference_wqi.py
+  * Entry points:
+      - predict_sample(sample: dict, include_xgb: bool = True) -> dict
+      - predict_batch(df: pd.DataFrame, include_xgb: bool = True) -> list[dict]
+      - compute_wqi_score(df: pd.DataFrame) -> tuple[list[float], list[str]]
+      - run_smoke_test() -> list[dict]
+  * Primary model: models\rf_tuned.joblib (with optional xgb_tuned.joblib
+    probability comparison).
+  * Output Schema per sample:
+      - potability_pred (int: 0/1), potability_label ("Potable"/"Non-Potable")
+      - potability_proba (float), xgb_potability_proba (float, optional)
+      - wqi_score (0-100 float), wqi_status ("Excellent"/"Good"/"Poor"/
+        "Very Poor"/"Unsuitable")
+      - wqi_flags (dict of bools from stage2_preprocess.compute_wqi_flags)
+      - flagged_parameters (list of {parameter, value, who_bis_limit})
+      - treatment_recommendations (list of candidate treatment categories)
+  * WHO / BIS Rule Mappings:
+      - ph outside [6.5, 8.5]        -> pH Neutralization
+      - Solids > 500 mg/L            -> Reverse Osmosis / TDS Reduction
+      - Chloramines > 4.0 mg/L       -> Dechlorination / Activated Carbon
+      - Sulfate > 250 mg/L           -> Sulfate Removal (RO / Ion Exchange)
+      - Trihalomethanes > 80 ug/L    -> Activated Carbon / Disinfection Byproduct Control
+      - Turbidity > 5.0 NTU          -> Coagulation, Flocculation & Filtration
+- Sample Inference Output:
+    * D:\RNSIT\5th SEM\MP\hydrosense\reports\stage4_sample_inference.json
+      (tested on test.csv potable/non-potable rows + 3 synthetic edge cases).
+
+9. FINAL ML & WQI HANDOFF AUDIT (VERIFIED)
+--------------------------------------------------------------------------------
+- Split Overlap Check: 0 exact row overlaps across train.csv (6,068),
+  val.csv (1,300), and test.csv (1,301).
+- Overfitting Check:
+    * rf_tuned.joblib (n_estimators=250, max_depth=20, min_samples_split=2,
+      min_samples_leaf=1, class_weight="balanced"):
+        - train: Acc=0.9998, Prec=1.0000, Rec=0.9996, F1=0.9998, ROC-AUC=1.0000
+        - val:   Acc=0.9785, Prec=0.9743, Rec=0.9705, F1=0.9724, ROC-AUC=0.9966
+        - test:  Acc=0.9716, Prec=0.9777, Rec=0.9489, F1=0.9631, ROC-AUC=0.9960
+    * xgb_tuned.joblib (n_estimators=150, max_depth=9, learning_rate=0.1,
+      subsample=0.8, colsample_bytree=0.8, scale_pos_weight=1.0):
+        - train: Acc=1.0000, Prec=1.0000, Rec=1.0000, F1=1.0000, ROC-AUC=1.0000
+        - val:   Acc=0.9754, Prec=0.9595, Rec=0.9783, F1=0.9688, ROC-AUC=0.9915
+        - test:  Acc=0.9662, Prec=0.9735, Rec=0.9391, F1=0.9560, ROC-AUC=0.9922
+- Best Model Selection: `models\best_model.joblib` updated to `rf_tuned.joblib`
+  (highest val/test Accuracy and F1, tied highest test ROC-AUC=0.9960).
+- Decision Threshold Note: Default `0.5` probability threshold is used;
+  `synthetic_borderline_clean` (WQI=92.92, 0 flags) had `p=0.4000` (RF) and
+  `xgb_p=0.4972` (XGB) because `Solids=480` is far below the dataset's
+  typical range (mean ~21,991), placing it in a sparse region of feature space.
+- Teammate Handoff (ML + WQI):
+    * Call `predict_sample(sample_dict)` or `predict_batch(df)` from
+      `src\stage4_inference_wqi.py` to receive `potability_pred`,
+      `potability_label`, `potability_proba`, `xgb_potability_proba`,
+      `wqi_score`, `wqi_status`, `wqi_flags`, `flagged_parameters`, and
+      `treatment_recommendations`.
+================================================================================
