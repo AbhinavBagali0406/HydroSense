@@ -1,0 +1,178 @@
+================================================================================
+HYDROSENSE — COMPLETE PROJECT CONTEXT & IMPLEMENTATION REFERENCE
+Project Title: HydroSense – An Integrated Water Quality Evaluation and
+               Remediation Decision Framework
+Course: BCS586 Mini Project | Department of CSE, RNS Institute of Technology
+UN Alignment: Sustainable Development Goal 6 (Clean Water and Sanitation)
+================================================================================
+
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+- Official Name: HydroSense (updated from earlier synopsis title AquaGuardian).
+- Problem Statement: Traditional ML water-potability classifiers output an
+  unexplained binary label (Potable vs. Not Potable) without identifying which
+  physicochemical parameters violated standards or what remediation steps to take.
+- Solution: A 3-stage decision-support system combining Water Quality Index (WQI)
+  scoring, Random Forest and XGBoost classification, deterministic BIS IS 10500:2012
+  and WHO drinking-water standards validation, contamination driver diagnosis,
+  targeted treatment recommendations, UN SDG 6 reporting, and a React + Vite
+  web dashboard.
+- Team Members & 4-Phase Responsibilities:
+  1. B Madan (1RN24CS042) — Data Engineering & WQI Computation Lead:
+     Dataset audit, missing-value imputation, outlier handling, scaling, WQI
+     scoring, data pipeline validation, dataset/WQI charts.
+  2. Akshay D Shetty (1RN24CS019) — Ensemble ML Lead (Random Forest):
+     Stratified splitting, Random Forest training/tuning/evaluation, benchmarking
+     against XGBoost, confusion matrices, feature-importance plots, metrics tables.
+  3. Abhinav Bagali (1RN24CS003) — Ensemble ML Lead (XGBoost & Optimization):
+     Cross-validation for imbalanced data, XGBoost training/tuning, inference API
+     integration, synthetic edge-case testing.
+  4. Amogh A Devadiga (1RN24CS022) — AI Advisory Agent & Standards Integration Lead:
+     BIS/WHO limits compilation, rule-based threshold validator, root-cause
+     contamination diagnosis, AI Advisory Agent (ML + WQI + standards
+     reconciliation & treatment plans), React + Vite dashboard, full integration
+     testing, SDG 6 impact & conclusion deliverables.
+
+2. COMPLETE SYSTEM ARCHITECTURE
+--------------------------------------------------------------------------------
+- Stage 1 (Data Ingestion & Preprocessing — `src/stage1_load_audit.py`,
+  `src/stage2_preprocess.py`): Loads dataset, validates schema/bounds,
+  deduplicates, removes invalid pH rows, performs stratified 70/15/15 split.
+- Stage 2 (Dual-Track WQI & ML Engine — `src/stage3_train_eval.py`,
+  `src/stage4_inference_wqi.py`):
+  * Track A: WQI computation (0-100, higher = better) + WHO/BIS threshold flags.
+  * Track B: Independent Random Forest (`rf_tuned.joblib`, primary) and XGBoost
+    (`xgb_tuned.joblib`, separate comparison) classification.
+- Stage 3 (AI Advisory & Remediation — `stage3/`):
+  * Input adaptation & explicit Trihalomethanes ug/L -> mg/L conversion.
+  * Deterministic BIS IS 10500:2012 & WHO GDWQ standards validation.
+  * Contamination driver identification & severity ranking.
+  * ML + WQI + Standards reconciliation.
+  * Targeted treatment recommendations & lab test requirements.
+  * Deterministic natural-language advisory & UN SDG 6 report.
+- Phase 4 (Dashboard & Integration — `frontend/`, `tests/`):
+  * React + Vite dashboard consuming `POST /api/v1/predict-and-advise`.
+  * Automated `pytest` and `unittest` suites.
+
+3. DATASET DETAILS & FEATURE CONTRACT
+--------------------------------------------------------------------------------
+- Processed Splits (`data/processed/`):
+  * `train.csv` (6,068 rows), `val.csv` (1,300 rows), `test.csv` (1,301 rows).
+  * Derived from 9,154 raw rows -> 8,671 after deduplication (-483) -> 8,669
+    clean rows after dropping 2 invalid `ph > 14` rows.
+- Target Column: `Potability` (`int64`: `0` = Non-Potable, `1` = Potable).
+- Exact 9 Model Features (`FEATURE_COLS`, `float64`):
+  `ph`, `Hardness`, `Solids`, `Chloramines`, `Sulfate`, `Conductivity`,
+  `Organic_carbon`, `Trihalomethanes`, `Turbidity`.
+- Feature Discrepancy Note:
+  Earlier conceptual architecture diagrams listed `Dissolved Oxygen`, whereas
+  the actual trained dataset uses `Solids` (TDS, mg/L) instead. `Dissolved Oxygen`
+  is NOT part of the 9-feature ML model contract (and is never fabricated);
+  Stage 3 supports `Dissolved Oxygen` only as an optional parameter on
+  `/api/v1/advisory/evaluate`.
+
+4. FILE-BY-FILE IMPLEMENTATION REFERENCE
+--------------------------------------------------------------------------------
+Team Pipeline (`src/`):
+- `src/stage1_load_audit.py`:
+  * Functions: `resolve_dataset_path()`, `run_audit()`.
+  * Outputs: `reports/stage1_audit_report.md` and audit summary dict.
+- `src/stage2_preprocess.py`:
+  * Functions: `validate_physicochemical_df()`, `fit_imputer()`, `fit_scaler()`,
+    `compute_wqi_flags()`, `run_preprocessing()`.
+  * Outputs: `data/processed/{train,val,test}.csv`, `reports/stage2_preprocess_report.md`.
+- `src/stage3_train_eval.py`:
+  * Functions: `evaluate_model()`, `save_confusion_matrix()`,
+    `save_feature_importance()`, `run_training_and_eval()`.
+  * Outputs: `models/*.joblib`, `reports/stage3_metrics.json`,
+    `reports/stage3_model_eval_report.md`, `reports/figures/*.png`.
+- `src/stage4_inference_wqi.py`:
+  * Functions: `_load_model()`, `clear_model_cache()`, `compute_wqi_score()`,
+    `predict_batch()`, `predict_sample()`, `run_smoke_test()`.
+  * Outputs: 9-key inference dict (`potability_pred`, `potability_label`,
+    `potability_proba`, `wqi_score`, `wqi_status`, `wqi_flags`,
+    `flagged_parameters`, `treatment_recommendations`, `xgb_potability_proba`).
+
+AI Advisory Backend (`stage3/`):
+- `stage3/main.py`: FastAPI app with CORS for Vite and mounts `advisory_router`
+  + `pipeline_router`.
+- `stage3/api/routes.py`: Exposes `/api/v1/advisory/health`,
+  `/api/v1/advisory/standards`, `/api/v1/advisory/evaluate`, and
+  `/api/v1/predict-and-advise`.
+- `stage3/config/settings.py`: Immutable `Settings` dataclass.
+- `stage3/config/standards_data.json`: Verified BIS IS 10500:2012 & WHO GDWQ limits.
+- `stage3/schemas/input_contract.py`: `AdvisoryEvaluateRequest`,
+  `PredictAndAdviseRequest`, `ParameterMeasurementInput`, `WQIInput`,
+  `MLPredictionInput`, `ModelPredictionInput`, `SampleMetadataInput`.
+- `stage3/schemas/output_contract.py`: `AdvisoryEvaluateResponse` and sub-schemas.
+- `stage3/services/input_adapter.py`: `normalize_ml_label()`,
+  `extract_ml_summary()`, `adapt_parameters()` (including explicit
+  `Trihalomethanes` `ug/L -> mg/L` conversion).
+- `stage3/services/pipeline_adapter.py`: `validate_raw_dataset_sample()`,
+  `run_integrated_prediction_and_advisory()` (calls `predict_sample()`,
+  obtains separate XGBoost `.predict()` label, preserves WQI, calls
+  `evaluate_water_sample()`).
+- `stage3/services/standards_service.py`: `load_standards_catalog()`,
+  `resolve_parameter_name()`, `is_unit_compatible()`, `evaluate_bis()`,
+  `evaluate_who()`, `validate_parameters_against_standards()`.
+- `stage3/services/contamination_service.py`: `identify_contamination_drivers()`.
+- `stage3/services/reconciliation_service.py`: `reconcile_evidence()`.
+- `stage3/services/treatment_service.py`: `generate_treatment_advisories()`.
+- `stage3/services/sdg6_service.py`: `generate_sdg6_report()`.
+- `stage3/services/advisory_agent.py`: `_build_deterministic_narrative()`,
+  `evaluate_water_sample()`.
+
+Frontend (`frontend/`):
+- `frontend/src/main.jsx`: React entry point.
+- `frontend/src/App.jsx`: Main state, health check, error banners, results layout.
+- `frontend/src/api/hydroSenseApi.js`: `checkApiHealth()`, `predictAndAdvise()`
+  using `VITE_API_BASE_URL` (default `http://127.0.0.1:8003`).
+- Components: `Header.jsx`, `WaterInputForm.jsx`, `ResultSummary.jsx`,
+  `WQICard.jsx`, `ModelPredictionCard.jsx`, `StandardsPanel.jsx`,
+  `ContaminationPanel.jsx`, `TreatmentPanel.jsx`, `SDG6Panel.jsx`.
+- `frontend/src/styles/style.css`: Responsive water-themed card layout.
+
+5. API ROUTES & CONTRACTS
+--------------------------------------------------------------------------------
+- `GET /api/v1/advisory/health` -> Service status & loaded standards count.
+- `GET /api/v1/advisory/standards` -> Full BIS/WHO standards JSON catalog.
+- `POST /api/v1/advisory/evaluate` -> Standalone Stage 3 evaluation (`AdvisoryEvaluateRequest`, nested `{"value": ..., "unit": ...}` parameters).
+- `POST /api/v1/predict-and-advise` -> Unified end-to-end endpoint (`PredictAndAdviseRequest`, flat 9-feature numeric `parameters` + optional `units`). Returns `AdvisoryEvaluateResponse` (HTTP 200) or validation error (HTTP 422).
+
+6. ML & WQI IMPLEMENTATION SUMMARY
+--------------------------------------------------------------------------------
+- ML: `rf_tuned.joblib` (Test Acc 0.9716, F1 0.9631, ROC-AUC 0.9960) is the
+  primary model; `xgb_tuned.joblib` (Test Acc 0.9662, F1 0.9560, ROC-AUC 0.9922)
+  is reported separately. No voting or stacking meta-ensemble is implemented.
+- WQI: `compute_wqi_score()` computes a 0-100 score (higher = better) from 6
+  clipped parameter ratios (`ph`, `Solids`, `Chloramines`, `Sulfate`,
+  `Trihalomethanes`, `Turbidity`) and maps to `Excellent` (>=80), `Good`
+  (>=65), `Poor` (>=50), `Very Poor` (>=35), `Unsuitable` (<35).
+
+7. STANDARDS, ADVISORY & TREATMENT SAFEGUARDS
+--------------------------------------------------------------------------------
+- Deterministic BIS IS 10500:2012 & WHO GDWQ checks; distinguishes absence of
+  WHO health-based guidelines from operational/acceptability guidance.
+- Never prescribes unsupported chemical dosages, never recommends blind
+  chlorination when Trihalomethanes are elevated, never confuses aggregate THMs
+  with speciated THM limits, and mandates `E. coli` / total coliform testing.
+
+8. EXECUTION COMMANDS
+--------------------------------------------------------------------------------
+- Backend: `pip install -r requirements.txt`
+  `.\.venv\Scripts\python.exe -m uvicorn stage3.main:app --reload --port 8003`
+  Swagger UI: `http://127.0.0.1:8003/docs`
+- Frontend: `cd frontend && npm install && npm run dev`
+  Dashboard: `http://localhost:5173`
+- Tests: `.\.venv\Scripts\python.exe -m pytest -v`
+  `.\.venv\Scripts\python.exe -m unittest tests.test_stage3 tests.test_integration -v`
+  `cd frontend && npm run build`
+
+9. LIMITATIONS & FUTURE SCOPE
+--------------------------------------------------------------------------------
+- 9-feature dataset contract (`Solids` instead of `Dissolved Oxygen`).
+- No microbiological parameters (`E. coli`, total coliforms) in dataset; screening
+  assessment only (not an official drinking-water certification).
+- Deterministic advisory narrative (no external LLM dependency).
+- No database persistence or batch CSV upload in UI.
+================================================================================
