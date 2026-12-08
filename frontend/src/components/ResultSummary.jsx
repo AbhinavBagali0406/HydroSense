@@ -17,10 +17,20 @@ export default function ResultSummary({ result }) {
       ? "tone-warn"
       : "tone-danger";
 
+  const cardToneClass =
+    assessment.status === "POTABLE_SCREENING_PASSED"
+      ? "result-card-ok"
+      : assessment.status === "CONDITIONAL_PERMISSIBLE_ONLY"
+      ? "result-card-warn"
+      : "result-card-danger";
+
   return (
-    <section className="card">
+    <section className={`card result-hero-card ${cardToneClass}`}>
       <div className="section-header">
-        <h2>Evaluation Summary — {sample_id}</h2>
+        <div>
+          <span className="section-kicker">WATER QUALITY ASSESSMENT · {sample_id}</span>
+          <h2 className="result-classification-title">{formatLabel(assessment.status)}</h2>
+        </div>
         <span className={`pill ${statusTone}`}>{formatLabel(assessment.status)}</span>
       </div>
 

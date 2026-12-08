@@ -24,23 +24,92 @@ const INITIAL_VALUES = {
   Turbidity: "",
 };
 
-const DEMO_SAMPLE = {
-  sampleId: "demo_001",
-  values: {
-    ph: "7.2",
-    Hardness: "180.0",
-    Solids: "12000.0",
-    Chloramines: "7.0",
-    Sulfate: "250.0",
-    Conductivity: "400.0",
-    Organic_carbon: "10.0",
-    Trihalomethanes: "65.0",
-    Turbidity: "3.0",
+const DEMO_SAMPLES = [
+  {
+    id: "potable_clean",
+    label: "Potable — Clean Municipal",
+    sampleId: "demo_potable_01",
+    values: {
+      ph: "7.2",
+      Hardness: "140.0",
+      Solids: "320.0",
+      Chloramines: "2.5",
+      Sulfate: "120.0",
+      Conductivity: "350.0",
+      Organic_carbon: "3.5",
+      Trihalomethanes: "45.0",
+      Turbidity: "0.6",
+    },
   },
-};
+  {
+    id: "potable_borderline",
+    label: "Potable — Borderline Permissible",
+    sampleId: "demo_potable_02",
+    values: {
+      ph: "7.8",
+      Hardness: "260.0",
+      Solids: "850.0",
+      Chloramines: "3.8",
+      Sulfate: "240.0",
+      Conductivity: "680.0",
+      Organic_carbon: "6.0",
+      Trihalomethanes: "75.0",
+      Turbidity: "2.2",
+    },
+  },
+  {
+    id: "non_potable_tds",
+    label: "Non-Potable — High TDS & Chloramines",
+    sampleId: "demo_non_potable_01",
+    values: {
+      ph: "7.2",
+      Hardness: "180.0",
+      Solids: "12000.0",
+      Chloramines: "7.0",
+      Sulfate: "250.0",
+      Conductivity: "400.0",
+      Organic_carbon: "10.0",
+      Trihalomethanes: "65.0",
+      Turbidity: "3.0",
+    },
+  },
+  {
+    id: "non_potable_acidic_thm",
+    label: "Non-Potable — Acidic & High THM",
+    sampleId: "demo_non_potable_02",
+    values: {
+      ph: "5.2",
+      Hardness: "650.0",
+      Solids: "1800.0",
+      Chloramines: "5.5",
+      Sulfate: "320.0",
+      Conductivity: "950.0",
+      Organic_carbon: "14.5",
+      Trihalomethanes: "135.0",
+      Turbidity: "6.8",
+    },
+  },
+  {
+    id: "non_potable_alkaline",
+    label: "Non-Potable — Alkaline & High Sulfate",
+    sampleId: "demo_non_potable_03",
+    values: {
+      ph: "9.3",
+      Hardness: "520.0",
+      Solids: "2800.0",
+      Chloramines: "4.6",
+      Sulfate: "480.0",
+      Conductivity: "1650.0",
+      Organic_carbon: "11.2",
+      Trihalomethanes: "95.0",
+      Turbidity: "5.4",
+    },
+  },
+];
 
 export default function WaterInputForm({ onSubmit, isLoading }) {
   const [sampleId, setSampleId] = useState("sample_001");
+  const [selectedPreset, setSelectedPreset] = useState(DEMO_SAMPLES[0].id);
   const [values, setValues] = useState(INITIAL_VALUES);
   const [validationError, setValidationError] = useState("");
 
@@ -49,9 +118,17 @@ export default function WaterInputForm({ onSubmit, isLoading }) {
     if (validationError) setValidationError("");
   }
 
+  function handleSelectPreset(preset) {
+    setSelectedPreset(preset.id);
+    setSampleId(preset.sampleId);
+    setValues(preset.values);
+    setValidationError("");
+  }
+
   function handleLoadDemo() {
-    setSampleId(DEMO_SAMPLE.sampleId);
-    setValues(DEMO_SAMPLE.values);
+    const preset = DEMO_SAMPLES.find((s) => s.id === selectedPreset) || DEMO_SAMPLES[0];
+    setSampleId(preset.sampleId);
+    setValues(preset.values);
     setValidationError("");
   }
 
@@ -115,8 +192,20 @@ export default function WaterInputForm({ onSubmit, isLoading }) {
       <div className="section-header">
         <h2>Water Sample Input</h2>
         <div className="btn-group">
+          <select
+            aria-label="Select sample preset"
+            value={selectedPreset}
+            onChange={(e) => setSelectedPreset(e.target.value)}
+            disabled={isLoading}
+          >
+            {DEMO_SAMPLES.map((sample) => (
+              <option key={sample.id} value={sample.id}>
+                {sample.label}
+              </option>
+            ))}
+          </select>
           <button type="button" className="btn btn-secondary" onClick={handleLoadDemo} disabled={isLoading}>
-            Load Demo Sample
+            Load Sample Data
           </button>
           <button type="button" className="btn btn-ghost" onClick={handleReset} disabled={isLoading}>
             Reset
